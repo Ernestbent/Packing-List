@@ -1,0 +1,31 @@
+{
+ "actions": [],
+ "autoname": "field:report_date",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "report_date", "status", "orders_entered", "dispatched_orders",
+  "total_bundles", "transport_cost", "pdf_file", "report_data", "delivery_status"
+ ],
+ "fields": [
+  {"fieldname": "report_date", "fieldtype": "Date", "label": "Report Date", "reqd": 1, "unique": 1, "in_list_view": 1, "read_only": 1},
+  {"fieldname": "status", "fieldtype": "Select", "label": "Status", "options": "Prepared\nPartially Sent\nComplete\nNeeds Attention", "default": "Prepared", "in_list_view": 1, "read_only": 1},
+  {"fieldname": "orders_entered", "fieldtype": "Int", "label": "Orders Entered", "read_only": 1},
+  {"fieldname": "dispatched_orders", "fieldtype": "Int", "label": "Dispatched Orders", "read_only": 1},
+  {"fieldname": "total_bundles", "fieldtype": "Int", "label": "Total Bundles Recorded", "read_only": 1},
+  {"fieldname": "transport_cost", "fieldtype": "Currency", "label": "Transport Cost Recorded", "options": "UGX", "read_only": 1},
+  {"fieldname": "pdf_file", "fieldtype": "Attach", "label": "Summary PDF", "read_only": 1},
+  {"fieldname": "report_data", "fieldtype": "Code", "options": "JSON", "label": "Report Snapshot", "read_only": 1, "hidden": 1},
+  {"fieldname": "delivery_status", "fieldtype": "Code", "options": "JSON", "label": "Recipient Delivery Status", "read_only": 1}
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "module": "Autozonepro",
+ "name": "Tyre Dispatch Summary",
+ "permissions": [
+  {"role": "System Manager", "read": 1, "report": 1, "export": 1, "print": 1, "email": 1}
+ ],
+ "sort_field": "report_date",
+ "sort_order": "DESC",
+ "states": []
+}

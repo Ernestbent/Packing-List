@@ -231,6 +231,9 @@ override_doctype_class = {
 
 scheduler_events = {
     "cron": {
+        "*/5 * * * *": [
+            "autozonepro.autozonepro.custom_scripts.tyre_dispatch_summary.queue_daily_summary",
+        ],
         "0 7 * * *": [
             "autozonepro.autozonepro.custom_scripts.price_change_mail.send_price_changes",
         ],

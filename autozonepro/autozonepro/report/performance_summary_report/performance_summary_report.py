@@ -6,7 +6,7 @@ import calendar
 ALLOWED_PERSONS = {
     "Kenneth", "Joshua", "Ali", "Maria", "Peter", "Arthur",
     "Owen", "Farhad", "Mehraj", "Salim", "Jawid", "Chris",
-    "Osbert", "Moses"
+    "Osbert", "Moses", "Denis", "Stewart", "Emma"
 }
 
 PERSON_EMAILS = {

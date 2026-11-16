@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    body { font-family: Arial, sans-serif; font-size: 10px; color: #172b3a; }
+    h1 { font-size: 22px; margin: 0 0 6px; }
+    .subtitle { font-size: 12px; color: #536675; margin-bottom: 18px; }
+    .totals { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+    .totals td { padding: 10px; border: 1px solid #cbd7df; background: #f2f6f8; }
+    .totals strong { display: block; font-size: 17px; margin-top: 5px; }
+    .note { margin: 8px 0 14px; color: #536675; line-height: 1.5; }
+    .details { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .details th { background: #172b3a; color: white; text-align: left; }
+    .details th, .details td { padding: 7px 5px; border: 1px solid #cbd7df; vertical-align: top; word-wrap: break-word; }
+    .details tr { page-break-inside: avoid; }
+    .details tr:nth-child(even) { background: #f5f8fa; }
+    thead { display: table-header-group; }
+    .muted { color: #627787; font-size: 9px; margin-top: 4px; }
+    .money { text-align: right; }
+    .dispatched { color: #176c3a; font-weight: bold; }
+    .failed { color: #a12e2e; font-weight: bold; }
+    .pending { color: #875a0d; font-weight: bold; }
+    .page-break { page-break-after: always; }
+    .page-footer { text-align: right; margin-top: 10px; color: #627787; }
+  </style>
+</head>
+<body>
+{% for page_rows in report.rows | batch(8) %}
+  <h1>Tyre Dispatch Register Summary</h1>
+  <div class="subtitle">Autozone Professional Limited | {{ report.display_date | e }} | As of 10:00 PM, Africa/Kampala</div>
+  <table class="totals"><tr>
+    <td>Orders entered<strong>{{ report.orders_entered }}</strong></td>
+    <td>Dispatched<strong>{{ report.dispatched_orders }}</strong></td>
+    <td>Not dispatched<strong>{{ report.not_dispatched_orders }}</strong></td>
+    <td>Bundles recorded<strong>{{ report.total_bundles }}</strong></td>
+    <td>Transport cost recorded<strong>UGX {{ "{:,.2f}".format(report.transport_cost) }}</strong></td>
+  </tr></table>
+  <div class="note">
+    Submitted Dispatch Registers dated {{ report.display_date | e }}, recorded by 10:00 PM.
+    Item: {{ report.item_code | e }}. Order counts are distinct Sales Orders; every register entry appears below.
+    Bundles and transport cost total all recorded rows, including failed or pending entries.
+    Draft and cancelled registers are excluded.
+  </div>
+  <table class="details">
+    <thead><tr>
+      <th style="width:20%">Order / Delivery Note</th>
+      <th style="width:17%">Customer</th>
+      <th style="width:17%">Driver / Transport</th>
+      <th style="width:20%">Register / Entered by</th>
+      <th style="width:6%">Bundles</th>
+      <th style="width:11%">Expense (UGX)</th>
+      <th style="width:9%">Status</th>
+    </tr></thead>
+    <tbody>
+    {% for row in page_rows %}
+      <tr>
+        <td><strong>{{ row.sales_order | e }}</strong><br>{{ row.delivery_note | e }}
+          {% if row.third_party_shipment %}<div class="muted">{{ row.third_party_shipment | e }}</div>{% endif %}</td>
+        <td>{{ (row.customer_name or '') | e }}</td>
+        <td>{{ (row.driver_name or '') | e }}<br>{{ (row.vehicle_number or '') | e }}<br>{{ (row.telephone or '') | e }}</td>
+        <td>{{ row.register | e }}<br>{{ (row.submitted_by_name or row.submitted_by or '') | e }}
+          <div class="muted">{{ row.posting_time | e }}</div></td>
+        <td class="money">{{ row.number_of_bundles }}</td>
+        <td class="money">{{ "{:,.2f}".format(row.total_expense) }}</td>
+        <td class="{{ row.row_status | lower | e }}">{{ row.row_status | e }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="page-footer">Page {{ loop.index }} of {{ ((report.rows | length) + 7) // 8 }}</div>
+  {% if not loop.last %}<div class="page-break"></div>{% endif %}
+{% endfor %}
+</body>
+</html>
