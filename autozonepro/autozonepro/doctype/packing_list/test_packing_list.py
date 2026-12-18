@@ -12,6 +12,8 @@ def item(qty, code="A", uom="Nos"):
 
 
 def packed(qty, box=1, code="A", **kwargs):
+    if isinstance(qty, int) and isinstance(box, int):
+        kwargs.setdefault("custom_qr_codes", "\n".join(f"{ord(code[0])}{box}{i}" for i in range(qty)))
     return frappe._dict(item=code, quantity=qty, box_number=box, uom="Nos", **kwargs)
 
 
@@ -69,7 +71,7 @@ class TestPackingList(unittest.TestCase):
         doc = self.make_doc([item(5), item(2, uom="Box")], [packed(7)])
         with self.assertRaises(frappe.ValidationError):
             doc.validate()
-        doc.table_hqkk = [packed(5), frappe._dict(item="A", quantity=2, box_number=2, uom="Box")]
+        doc.table_hqkk = [packed(5), frappe._dict(item="A", quantity=2, box_number=2, uom="Box", custom_qr_codes="11\n12")]
         doc.validate()
         doc.validate_packaging_complete()
 
@@ -97,3 +99,54 @@ class TestPackingList(unittest.TestCase):
         doc.validate()
         with self.assertRaises(frappe.ValidationError):
             doc.validate_packaging_complete()
+
+    def test_unit_numbers_preserve_zeros(self):
+        doc = self.make_doc(
+            [item(4)], [packed(3, custom_qr_codes="00017\n17\n18"), packed(1, box=2)]
+        )
+        doc.validate()
+        doc.validate_packaging_complete()
+        self.assertEqual(doc.table_hqkk[0].custom_qr_codes, "00017\n17\n18")
+        self.assertEqual(doc.total_qty, 4)
+
+    def test_seven_units_require_exactly_seven_codes(self):
+        for count in (0, 6, 7, 8):
+            with self.subTest(count=count):
+                codes = "\n".join(str(i) for i in range(count))
+                doc = self.make_doc([item(7)], [packed(7, custom_qr_codes=codes)])
+                if count == 7:
+                    doc.validate()
+                    doc.validate_packaging_complete()
+                else:
+                    with self.assertRaisesRegex(frappe.ValidationError, "requires 7 QR codes"):
+                        doc.validate()
+
+    def test_duplicate_unit_numbers_rejected_across_items_and_boxes(self):
+        for rows in [
+            [packed(2, custom_qr_codes="123\n123")],
+            [packed(1, custom_qr_codes="123"), packed(1, box=2, custom_qr_codes="123")],
+            [packed(1, custom_qr_codes="123"), packed(1, code="B", custom_qr_codes="123")],
+        ]:
+            with self.subTest(rows=rows):
+                doc = self.make_doc([item(2), item(1, code="B")], rows)
+                with self.assertRaisesRegex(frappe.ValidationError, "already packed"):
+                    doc.validate()
+
+    def test_text_codes_preserve_case_punctuation_and_spaces(self):
+        codes = ["12A", "1.5", "-1", "12 34", "１２", "AZ-007/Blue#1", "az-007/Blue#1", "A&B"]
+        labels = "\n".join(codes)
+        doc = self.make_doc([item(len(codes))], [packed(len(codes), custom_qr_codes=labels)])
+        doc.validate()
+        self.assertEqual(doc.table_hqkk[0].custom_qr_codes, labels)
+
+    def test_text_duplicates_ignore_surrounding_whitespace(self):
+        doc = self.make_doc([item(2)], [packed(2, custom_qr_codes="AZ-01\n AZ-01 ")])
+        with self.assertRaisesRegex(frappe.ValidationError, "already packed"):
+            doc.validate()
+
+    def test_blank_and_excess_codes_rejected(self):
+        for codes in ["", "   ", "123\n456"]:
+            with self.subTest(codes=codes):
+                doc = self.make_doc([item(1)], [packed(1, custom_qr_codes=codes)])
+                with self.assertRaises(frappe.ValidationError):
+                    doc.validate()
