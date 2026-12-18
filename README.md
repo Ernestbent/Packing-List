@@ -12,6 +12,22 @@ bench get-app $URL_OF_THIS_REPO --branch develop
 bench install-app autozonepro
 ```
 
+### Scanning units in Pack Items
+
+On an existing installation, run `bench --site <site> migrate` to add the
+**QR Codes** field to Packaging Details if it is missing.
+
+1. Set the phone scanner app or handheld scanner to keyboard mode with an
+   Enter or Tab suffix. Open a draft Packing List and choose **Pack Items**.
+2. Select a product, enter its packed quantity and focus the adjacent QR field.
+   The packer chooses the product because the unit number alone cannot identify it.
+3. Scan one single-line QR code per unit. The cursor stays in the field. For seven
+   units the counter must reach **7 of 7 scanned** before you can save the box.
+4. Expand **Scanned units** to remove a mistaken scan and scan a replacement.
+   Codes must be unique across the Packing List. Letters, spaces, dashes and
+   punctuation are accepted. Avoid commas when registering codes for rewards.
+5. Enter the box type and weight, then choose **Save Box**.
+
 ### Contributing
 
 This app uses `pre-commit` for code formatting and linting. Please [install pre-commit](https://pre-commit.com/#installation) and enable it for this repository:
