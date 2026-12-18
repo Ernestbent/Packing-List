@@ -37,12 +37,10 @@ def sync_qr_codes(packing_list, scanned_by=None):
 
     pick_list = frappe.get_doc("Pick List", doc.custom_pick_list)
 
-    # Region of dispatch decides which /product-points setting applies.
-    # Customer territory is used here; it must match the region names used in Django.
+    ## Region of dispatch is the customer's district only, no fallback
     region = None
     if doc.get("custom_customer"):
-        region = frappe.db.get_value("Customer", doc.custom_customer, "territory")
-    region = region or frappe.conf.get("rewards_default_region")
+        region = frappe.db.get_value("Customer", doc.custom_customer, "district")
 
     failed = []
     duplicates = []
