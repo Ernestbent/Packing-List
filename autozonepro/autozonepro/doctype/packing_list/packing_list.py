@@ -50,6 +50,7 @@ class PackingList(Document):
             )
 
         if not self.total_boxes:
+
             frappe.throw(
                 "Cannot submit Packing List without any valid boxes.",
                 title="No Boxes Found",
@@ -94,6 +95,7 @@ class PackingList(Document):
 
     def validate_packed_quantities(self):
         # Drafts may be partially packed, but may never contain invalid/extra stock.
+        scanned = {}
         for row in self.get("table_hqkk") or []:
             qty = flt(row.quantity)
             box = flt(row.box_number)
@@ -101,6 +103,20 @@ class PackingList(Document):
                 frappe.throw("Packed quantities must be positive whole numbers.")
             if not isfinite(box) or box <= 0 or not box.is_integer():
                 frappe.throw("Box numbers must be positive whole numbers.")
+            # Keep the label text intact, including leading zeros.
+            codes = (row.get("custom_qr_codes") or "").splitlines()
+            if len(codes) != qty:
+                frappe.throw(
+                    f"Box {box:g} requires {qty:g} QR codes for {escape_html(row.item)}. "
+                    f"Scanned {len(codes)}."
+                )
+            for code in codes:
+                code = code.strip()
+                if not code:
+                    frappe.throw(f"Box {box:g} contains a blank QR code.")
+                if code in scanned:
+                    frappe.throw(f"QR code {escape_html(code)} is already packed in box {scanned[code]:g}.")
+                scanned[code] = box
 
         required, packed, labels = self.get_packing_quantities()
         for key, qty in packed.items():

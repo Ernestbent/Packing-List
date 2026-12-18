@@ -115,6 +115,9 @@ function open_pack_dialog(frm) {
     const d = new frappe.ui.Dialog({
         title: __('Pack Items into Boxes'),
         size: 'large',
+        static: true,
+        no_focus: true,
+        no_submit_on_enter: true,
         fields: [
             {
                 // Box type dropdown — maps to item code stored for reporting
@@ -157,6 +160,11 @@ function open_pack_dialog(frm) {
 
         async primary_action(values) {
             if (d._saving) return;
+            if (Number(values.box_number) !== d._loadedBox) return;
+            if (d.fields_dict.items_html.$wrapper.find('.qr-input:enabled').toArray().some(el => el.value)) {
+                frappe.msgprint(__('Press Enter to record the pending QR code or clear the input.'));
+                return;
+            }
             const selected = get_selected_items(d);
             if (!save_box(frm, values.box_number, values.box_weight, values.box_type, selected)) return;
 
@@ -166,6 +174,7 @@ function open_pack_dialog(frm) {
                 await frm.save('Save', null, null, () => {});
                 // Only advance after the server has accepted the box.
                 if (frm.is_dirty()) return;
+                d._scansChanged = false;
                 if (get_missing_items(frm).length === 0) {
                     d.hide(true);
                     frappe.msgprint({
@@ -189,6 +198,8 @@ function open_pack_dialog(frm) {
         },
 
         secondary_action() {
+            if (d._saving) return;
+            if (d._scansChanged && !window.confirm(__('Discard unsaved changes to scanned units?'))) return;
             d.hide(true);
         }
     });
@@ -204,7 +215,13 @@ function open_pack_dialog(frm) {
 
     // When box number changes load existing box data into the dialog
     d.fields_dict.box_number.df.onchange = () => {
-        const box_number = d.get_value('box_number');
+        const box_number = Number(d.get_value('box_number'));
+        if (box_number === d._loadedBox) return;
+        if (d._scansChanged) {
+            d.set_value('box_number', d._loadedBox);
+            frappe.msgprint(__('Save this box before changing its number, or close to discard your scans.'));
+            return;
+        }
         load_box_data(frm, d, box_number);
     };
 
@@ -217,6 +234,7 @@ function open_pack_dialog(frm) {
 // --- Load Existing Box Data into Dialog When Box Number Changes ---
 
 function load_box_data(frm, dialog, box_number) {
+    dialog._loadedBox = Number(box_number);
     const summary = (frm.doc.custom_box_summary || []).find(
         row => Number(row.box_number) === Number(box_number)
     );
@@ -315,10 +333,17 @@ function render_items_with_checkboxes(frm, dialog) {
 
     const packed_elsewhere = get_packed_quantities(frm, current_box);
     const current_quantities = new Map();
-    (frm.doc.table_hqkk || []).filter(row => Number(row.box_number) === Number(current_box)).forEach(row => {
+    const currentCodes = new Map();
+    dialog._unitCodes = new Map();
+    for (const row of frm.doc.table_hqkk || []) {
+        const codes = (row.custom_qr_codes || '').split(/\r?\n/).map(code => code.trim()).filter(Boolean);
+        codes.forEach(code => dialog._unitCodes.set(code, row.box_number));
+        if (Number(row.box_number) !== Number(current_box)) continue;
         const key = packing_item_key(row);
         current_quantities.set(key, (current_quantities.get(key) || 0) + (Number(row.quantity) || 0));
-    });
+        currentCodes.set(key, (currentCodes.get(key) || []).concat(codes));
+    }
+    items.forEach(item => { item.codes = currentCodes.get(packing_item_key(item)) || []; });
     // Keep the selection tied to the rendered item even if source rows are reordered.
     dialog._packing_items = items;
 
@@ -329,14 +354,29 @@ function render_items_with_checkboxes(frm, dialog) {
             .pack-item-row.fully-packed { background-color: #f0f0f0; opacity: 0.6; pointer-events: none; }
             .item-checkbox { width: 20px; height: 20px; cursor: pointer; flex-shrink: 0; }
             .item-checkbox:disabled { cursor: not-allowed; }
-            .item-details { flex: 1; min-width: 0; }
+            .pack-item-row .item-details { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+            .pack-item-row:focus-within { background: var(--control-bg); box-shadow: inset 3px 0 var(--green-500); }
+            .pack-qr { width: 190px; max-width: 100%; overflow-wrap: anywhere; }
+            .pack-qr .qr-input { width: 100%; font-size: 13px; font-weight: 400; letter-spacing: 0; }
+            .pack-qr .qr-input::placeholder { font-size: 12px; font-weight: 400; color: #9aa0a6; }
+            .pack-qr small { display: block; margin-top: 3px; }
+            .unit-list { font-size: 13px; margin-top: 6px; }
+            .unit-list summary { color: var(--text-color); cursor: pointer; }
+            .unit-list button { color: var(--red-600); padding: 6px; }
+            @media (max-width: 576px) {
+                .pack-item-row { gap: 8px; flex-wrap: wrap; padding: 10px 4px; }
+                .pack-item-row .qty-input { width: 70px; font-size: 16px; }
+                .pack-item-row .item-details { flex-basis: calc(100% - 32px); }
+                .pack-item-row .pack-qr { flex: 1; min-width: 120px; }
+                .pack-qr .qr-input { font-size: 16px; }
+            }
             .item-name { font-weight: 600; color: #333; margin-bottom: 4px; }
             .item-code { color: #666; font-size: 0.85em; margin-bottom: 4px; }
             .item-remaining { color: #888; font-size: 0.9em; }
             .item-remaining.zero { color: #28a745; font-weight: 600; }
             .item-remaining.overpacked { color: #c92a2a; font-weight: 600; }
-            .qty-input { width: 100px; padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; flex-shrink: 0; }
-            .qty-input:focus { border-color: #2490ef; outline: none; box-shadow: 0 0 0 2px rgba(36,144,239,0.1); }
+            /* Read-only live counter (quantity = number of scans) */
+            .qty-input { width: 100px; padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; flex-shrink: 0; background: #f5f7fa; font-weight: 600; text-align: center; }
             .items-container { max-height: 400px; overflow-y: auto; border: 1px solid #d1d8dd; border-radius: 4px; padding: 10px; background: white; margin-top: 15px; }
             .no-items-message { text-align: center; padding: 40px; color: #888; }
         </style>
@@ -368,20 +408,25 @@ function render_items_with_checkboxes(frm, dialog) {
                      data-row-idx="${idx}"
                      data-item="${frappe.utils.escape_html(item.item || '')}"
                      data-item-code="${frappe.utils.escape_html((item.item || '').toLowerCase())}"
-                     data-item-name="${frappe.utils.escape_html((item.item_name || '').toLowerCase())}"
-                     onclick="window.toggleCheckboxOnRow(this)">
+                     data-item-name="${frappe.utils.escape_html((item.item_name || '').toLowerCase())}">
                     <input type="checkbox" class="item-checkbox" data-row-idx="${idx}" data-max="${display_available}"
                            ${disabled ? 'disabled' : ''} ${current_qty > 0 ? 'checked' : ''}
-                           onclick="event.stopPropagation()" onchange="window.toggleQtyInput(this)">
+                           aria-label="${__('Select item')}">
                     <div class="item-details">
                         <div class="item-name">${frappe.utils.escape_html(item.item_name || item.item || '')}</div>
                         <div class="item-code">${frappe.utils.escape_html(item.item || '')}</div>
                         <div class="${remaining_class}">${status_text}</div>
+                        <details class="unit-list" hidden><summary></summary><div></div></details>
                     </div>
-                    <input type="number" class="qty-input" data-row-idx="${idx}" placeholder="Qty"
-                           min="1" max="${display_available}" step="1" ${current_qty > 0 ? '' : 'disabled'}
-                           value="${current_qty > 0 ? current_qty : ''}"
-                           onclick="event.stopPropagation()" style="display:${current_qty > 0 ? 'block' : 'none'};">
+                    <input type="text" class="qty-input" data-row-idx="${idx}" readonly tabindex="-1"
+                           value="${item.codes.length}" title="${__('Counted from scans')}"
+                           aria-label="${__('Quantity')}" style="display:${current_qty > 0 ? 'block' : 'none'};">
+                    <div class="pack-qr" ${current_qty > 0 ? '' : 'hidden'}>
+                        <input type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" class="form-control qr-input"
+                               aria-label="${__('QR code')}" placeholder="${__('Scan QR + Enter')}" ${current_qty > 0 ? '' : 'disabled'}>
+                        <small class="qr-progress"></small>
+                        <small class="qr-message" role="status"></small>
+                    </div>
                 </div>
             `;
         });
@@ -391,29 +436,115 @@ function render_items_with_checkboxes(frm, dialog) {
     dialog.fields_dict.items_html.$wrapper.html(html);
     filter_items_list(dialog, dialog.fields_dict.search_container.$wrapper.find('#item-search-input').val());
 
-    // Toggle qty input visibility when checkbox state changes
-    window.toggleQtyInput = function (checkbox) {
-        const qtyInput = checkbox.parentElement.querySelector('.qty-input');
-        if (checkbox.checked) {
-            qtyInput.style.display = 'block';
-            qtyInput.disabled = false;
-            qtyInput.value = checkbox.dataset.max;
-            setTimeout(() => qtyInput.focus(), 50);
-        } else {
-            qtyInput.style.display = 'none';
-            qtyInput.disabled = true;
-            qtyInput.value = '';
-        }
-    };
+    const rows = dialog.fields_dict.items_html.$wrapper.find('.pack-item-row');
+    rows.each(function (index) {
+        const row = $(this);
+        const item = items[index];
+        const checkbox = row.find('.item-checkbox');
+        const qty = row.find('.qty-input');
+        const qr = row.find('.qr-input');
+        const message = row.find('.qr-message');
+        row.find('.unit-list').on('toggle', () => update_unit_list(row, item));
+        update_unit_list(row, item);
+        row.on('click', event => {
+            if (!$(event.target).closest('button, input, details').length) checkbox.trigger('click');
+        });
+        checkbox.on('change', () => {
+            if (item.codes.length) {
+                checkbox.prop('checked', true);
+                frappe.msgprint(__('Remove the scanned units before deselecting this product.'));
+                return;
+            }
+            const checked = checkbox.prop('checked');
+            qty.toggle(checked).val(checked ? 0 : '');
+            row.find('.pack-qr').prop('hidden', !checked);
+            qr.val('').prop('disabled', !checked);
+            message.empty();
+            update_unit_list(row, item);
+            if (checked) qr.trigger('focus');   // go straight to scanning
+        });
+        let scan_timer;
+        qr.on('input', () => {
+            clearTimeout(scan_timer);
+            // Scanners type the whole code in a few ms; commit when typing pauses
+            scan_timer = setTimeout(() => {
+                if (qr.val().trim()) qr.trigger($.Event('keydown', {key: 'Enter'}));
+            }, 300);
+        });
+        qr.on('keydown', event => {
+            if (event.key !== 'Enter' && !(event.key === 'Tab' && qr.val())) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (dialog._saving || !qr.val()) return;
+            const result = scan_packing_unit(dialog, index, qr.val().trim());
+            qr.val('').trigger('focus');        // stay ready for the next scan
+            message.text(result.message).toggleClass('text-danger', !result.ok);
+            frappe.utils.play_sound(result.ok ? 'click' : 'error');
+        });
+        row.find('.unit-list').on('click', 'button', function () {
+            if (dialog._saving) return;
+            const code = this.dataset.code;
+            const position = item.codes.indexOf(code);
+            if (position < 0) return;
+            item.codes.splice(position, 1);
+            dialog._unitCodes.delete(code);
+            dialog._scansChanged = true;
+            message.empty();
+            update_unit_list(row, item);
+            qr.trigger('focus');
+        });
+    });
+}
 
-    // Row click toggles the checkbox
-    window.toggleCheckboxOnRow = function (row) {
-        const checkbox = row.querySelector('.item-checkbox');
-        if (!checkbox.disabled) {
-            checkbox.checked = !checkbox.checked;
-            window.toggleQtyInput(checkbox);
-        }
-    };
+function update_unit_list(row, item) {
+    const max = Number(row.find('.item-checkbox').data('max')) || 0;
+    const count = item.codes.length;
+    if (row.find('.item-checkbox').prop('checked')) row.find('.qty-input').val(count);
+    row.find('.qr-progress').text(__('{0} scanned (max {1})', [count, max]))
+        .toggleClass('text-success', count > 0 && count === max)
+        .toggleClass('text-danger', count > max);
+    const details = row.find('.unit-list').prop('hidden', !count);
+    details.find('summary').text(__('Scanned units ({0})', [count]));
+    // Avoid rebuilding hundreds of hidden buttons on every scan.
+    if (!details.prop('open')) return;
+    const list = details.find('div').empty();
+    for (const code of item.codes) {
+        const line = $('<div>').text(code).appendTo(list);
+        $('<button type="button" class="btn btn-link">').attr('data-code', code)
+            .text(__('Remove')).appendTo(line);
+    }
+}
+
+function scan_packing_unit(dialog, index, code) {
+    const box = dialog._loadedBox;
+    if (!Number.isInteger(box) || box <= 0 || box !== Number(dialog.get_value('box_number'))) {
+        return {message: __('Select a valid box before scanning.')};
+    }
+    if (!code || !code.trim()) {
+        return {message: __('Please enter a valid QR code.')};
+    }
+    if (code.length > 2048) {
+        return {message: __('QR code exceeds the maximum allowed length.')};
+    }
+    if (/[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]/.test(code)) {
+        return {message: __('QR codes cannot contain line breaks.')};
+    }
+    if (dialog._unitCodes.has(code)) {
+        return {message: __('{0} is already in box {1}.', [code, dialog._unitCodes.get(code)])};
+    }
+
+    const item = dialog._packing_items[index];
+    const row = dialog.fields_dict.items_html.$wrapper.find('.pack-item-row').eq(index);
+    const max = Number(row.find('.item-checkbox').data('max')) || 0;
+    if (item.codes.length >= max) {
+        return {message: __('Limit reached: all {0} available units are already scanned.', [max])};
+    }
+
+    item.codes.push(code);          // each scan = +1 quantity
+    dialog._unitCodes.set(code, box);
+    dialog._scansChanged = true;
+    update_unit_list(row, item);
+    return {ok: true, message: __('Added {0}', [code])};
 }
 
 
@@ -421,15 +552,10 @@ function render_items_with_checkboxes(frm, dialog) {
 
 function get_selected_items(dialog) {
     const selected = [];
-    const wrapper = dialog.fields_dict.items_html.$wrapper;
-
-    wrapper.find('.item-checkbox:checked').each(function () {
-        const checkbox = $(this);
-        const rowIdx = checkbox.data('row-idx');
-        const qty = Number(wrapper.find(`.qty-input[data-row-idx="${rowIdx}"]`).val());
-        selected.push({ ...dialog._packing_items[rowIdx], quantity: qty });
+    dialog.fields_dict.items_html.$wrapper.find('.item-checkbox:checked').each(function () {
+        const item = dialog._packing_items[$(this).data('row-idx')];
+        selected.push({ ...item, quantity: item.codes.length });  // quantity = scans
     });
-
     return selected;
 }
 
@@ -458,7 +584,17 @@ function save_box(frm, box_number, weight, box_type, items) {
     for (const item of items) {
         const key = packing_item_key(item);
         if (!required.has(key) || !Number.isInteger(item.quantity) || item.quantity <= 0) {
-            frappe.msgprint(__('Please select a valid item and enter a positive whole-number quantity.'));
+            frappe.msgprint(__('Scan at least one unit for every selected item.'));
+            return false;
+        }
+        if (!frappe.meta.has_field('Packaging Details', 'custom_qr_codes')) {
+            frappe.msgprint(__('Update the Packaging Details schema before saving scans.'));
+            return false;
+        }
+        if (item.codes.length !== item.quantity) {
+            frappe.msgprint(__('{0} requires {1} QR codes. Scanned {2}.', [
+                frappe.utils.escape_html(item.item), item.quantity, item.codes.length
+            ]));
             return false;
         }
         selected_quantities.set(key, (selected_quantities.get(key) || 0) + item.quantity);
@@ -484,6 +620,7 @@ function save_box(frm, box_number, weight, box_type, items) {
         row.item = item.item;
         row.item_name = item.item_name;
         row.quantity = item.quantity;
+        row.custom_qr_codes = item.codes.join('\n');
         row.uom = item.uom;
     });
 
