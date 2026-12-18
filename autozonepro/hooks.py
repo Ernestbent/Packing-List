@@ -199,9 +199,16 @@ doc_events = {
         "on_workflow_action": "autozonepro.autozonepro.custom_scripts.get_gate_pass_data.validate_gate_pass_before_transit",
         "on_cancel": "autozonepro.autozonepro.custom_scripts.gate_pass_hooks.allow_gate_pass_link_on_cancel",
     },
+    "Packing List": {
+        "on_submit": "autozonepro.autozonepro.django_mechanics.qr_registration.register_qr_codes"
+},
 }
 
 fixtures = [
+    {
+        "doctype": "Custom Field",
+        "filters": [["name", "=", "Packaging Details-custom_qr_codes"]],
+    },
     {
         "doctype": "Client Script",
         "filters": [["name", "=", "Pick List Freebie Synchronization"]],
